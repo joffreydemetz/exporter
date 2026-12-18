@@ -16,6 +16,8 @@ use JDZ\Exporter\Exporter;
 
 Writers: `xlsx` (default), `csv` (single sheet, `;` delimited), `ods`, `pdf` (TCPDF).
 
+In a CSV, a text cell that starts with `=`, `+`, `-`, `@`, a tab or a CR (and is not a plain number) is written with a leading `'`, so that Excel or LibreOffice show it instead of running it as a formula (since 1.2.2). An `id` / `number` / `euro` cell whose value is not numeric (`''`, `12,50`) is written as text instead of aborting the export.
+
 ## Install
 
 ```
