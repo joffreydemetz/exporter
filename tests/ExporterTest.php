@@ -16,6 +16,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PHPUnit\Framework\TestCase;
@@ -220,6 +221,98 @@ class ExporterTest extends TestCase
             implode(PHP_EOL, ['"id";"title"', '"1";"One ""quoted"""', '"2";"Two;semi"']) . PHP_EOL,
             file_get_contents($path)
         );
+    }
+
+    /**
+     * A CSV cell has no type: Excel and LibreOffice run any text that starts
+     * with = + - @ as a formula. Text cells that would start so get a leading
+     * apostrophe in the CSV; numbers keep their sign.
+     */
+    public function testCsvNeutralisesFormulaPrefixes(): void
+    {
+        $path = $this->tmpPath('csv');
+
+        (new Exporter())
+            ->setRows([
+                ['v' => '=HYPERLINK("http://x","clic")'],
+                ['v' => '+33 1 23 45 67 89'],
+                ['v' => '-2+3'],
+                ['v' => '@SUM(A1)'],
+                ['v' => (object)['type' => 'text', 'value' => '=cmd|calc']],
+                ['v' => (object)['type' => 'number', 'value' => -5]],
+                ['v' => 'sans risque'],
+                ['v' => '-12.5'],
+            ], 'Items')
+            ->withCsv()
+            ->render()
+            ->save($path);
+
+        $this->assertSame(
+            implode(PHP_EOL, [
+                '"v"',
+                '"\'=HYPERLINK(""http://x"",""clic"")"',
+                '"\'+33 1 23 45 67 89"',
+                '"\'-2+3"',
+                '"\'@SUM(A1)"',
+                '"\'=cmd|calc"',
+                '"-5"',
+                '"sans risque"',
+                '"-12.5"',
+            ]) . PHP_EOL,
+            file_get_contents($path)
+        );
+    }
+
+    public function testXlsxKeepsTheTextAsWritten(): void
+    {
+        $path = $this->tmpPath('xlsx');
+
+        (new Exporter())
+            ->setRows([['v' => '=HYPERLINK("http://x")']], 'Items')
+            ->render()
+            ->save($path);
+
+        $cell = IOFactory::load($path)->getSheet(0)->getCell('A2');
+
+        $this->assertSame('=HYPERLINK("http://x")', $cell->getValue());
+        $this->assertSame(DataType::TYPE_STRING, $cell->getDataType());
+    }
+
+    public static function nonNumericValues(): array
+    {
+        return [
+            'id, empty' => ['id', ''],
+            'number, French decimal' => ['number', '12,50'],
+            'euro, text' => ['euro', 'n/a'],
+        ];
+    }
+
+    /**
+     * Regression: a numeric cell holding '' or a non-numeric text made
+     * PhpSpreadsheet throw, and the whole export with it.
+     */
+    #[DataProvider('nonNumericValues')]
+    public function testANonNumericValueInANumericCellIsWrittenAsText(string $type, string $value): void
+    {
+        $sheet = (new Exporter())->getSpreadsheet()->getSheet(0);
+
+        $line = (new Line())->setData([(object)['type' => $type, 'value' => $value]]);
+        $line->setRowNumber(1);
+        $line->toSpreadsheet($sheet);
+
+        $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('A1')->getDataType());
+        $this->assertSame($value, $sheet->getCell('A1')->getValue());
+    }
+
+    public function testANumericStringStaysNumeric(): void
+    {
+        $sheet = (new Exporter())->getSpreadsheet()->getSheet(0);
+
+        $line = (new Line())->setData([(object)['type' => 'number', 'value' => '12.5']]);
+        $line->setRowNumber(1);
+        $line->toSpreadsheet($sheet);
+
+        $this->assertSame(DataType::TYPE_NUMERIC, $sheet->getCell('A1')->getDataType());
     }
 
     public static function cellStyles(): array

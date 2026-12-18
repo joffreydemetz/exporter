@@ -9,8 +9,10 @@
 
 namespace JDZ\Exporter;
 
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
  * Multi-worksheet spreadsheet exporter (xlsx / csv / ods / pdf).
@@ -170,6 +172,8 @@ class Exporter
     $this->spreadsheet->setActiveSheetIndex(0);
 
     if ('csv' === $this->writer) {
+      $this->neutraliseCsvFormulas($this->spreadsheet->getSheet(0));
+
       $writer = IOFactory::createWriter($this->spreadsheet, 'Csv')
         ->setDelimiter(';')
         ->setEnclosure('"')
@@ -210,6 +214,34 @@ class Exporter
   public function getSpreadsheet(): Spreadsheet
   {
     return $this->spreadsheet;
+  }
+
+  /**
+   * A CSV cell has no type: Excel and LibreOffice run any text that starts
+   * with = + - @ (or a tab / CR) as a formula. Every text cell, a computed
+   * `="…"` included, that would land in the file so starts with an
+   * apostrophe instead; numbers keep their sign.
+   */
+  protected function neutraliseCsvFormulas(Worksheet $worksheet): void
+  {
+    foreach ($worksheet->getCoordinates() as $coordinate) {
+      $cell = $worksheet->getCell($coordinate);
+      $type = $cell->getDataType();
+
+      if (DataType::TYPE_STRING === $type) {
+        $value = $cell->getValue();
+      } elseif (DataType::TYPE_FORMULA === $type) {
+        $value = $cell->getCalculatedValue();
+      } else {
+        continue;
+      }
+
+      // a plain number ("-12.5" from a PDO row) cannot run, and stays a number
+      if (\is_string($value) && '' !== $value && false === \is_numeric($value)
+        && \in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+        $cell->setValueExplicit("'" . $value, DataType::TYPE_STRING);
+      }
+    }
   }
 
   protected function addWorksheetRow(Row $row, ?string $worksheet = null): static

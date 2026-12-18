@@ -42,13 +42,17 @@ class Line extends Row
         $dataType = DataType::TYPE_FORMULA;
       }
 
+      // a value PhpSpreadsheet refuses as a number ('' from an empty column,
+      // a French 12,50) is written as text instead of aborting the export
+      $numeric = null === $cell->value || \is_bool($cell->value) || \is_numeric($cell->value);
+
       if ('id' === $cell->type || 'number' === $cell->type) {
         $style['horizontal'] = Alignment::HORIZONTAL_RIGHT;
-        $dataType = DataType::TYPE_NUMERIC;
+        $dataType = $numeric ? DataType::TYPE_NUMERIC : DataType::TYPE_STRING;
       }
 
       if ('euro' === $cell->type) {
-        $dataType = DataType::TYPE_NUMERIC;
+        $dataType = $numeric ? DataType::TYPE_NUMERIC : DataType::TYPE_STRING;
       }
 
       if ('date' === $cell->type || 'bool' === $cell->type) {
