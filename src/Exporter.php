@@ -13,6 +13,7 @@ use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use PhpOffice\PhpSpreadsheet\Writer\Csv;
 
 /**
  * Multi-worksheet spreadsheet exporter (xlsx / csv / ods / pdf).
@@ -23,12 +24,16 @@ class Exporter
 {
   protected Spreadsheet $spreadsheet;
 
+  /** @var array<string, Row[]> worksheet name => its rows, in order */
   protected array $worksheets = [];
 
   protected string $writer = 'xlsx';
   protected bool $csv = false;
   protected bool $ods = false;
 
+  /**
+   * @param string $creator  The document's creator and last editor
+   */
   public function __construct(string $creator = 'JDZ')
   {
     $this->spreadsheet = new Spreadsheet();
@@ -40,6 +45,9 @@ class Exporter
       ->setTitle('Export');
   }
 
+  /**
+   * The document's creator and last editor.
+   */
   public function setCreator(string $creator): static
   {
     $this->spreadsheet->getProperties()
@@ -49,6 +57,9 @@ class Exporter
     return $this;
   }
 
+  /**
+   * The document's title (a property, not a worksheet name).
+   */
   public function setTitle(string $title): static
   {
     $this->spreadsheet->getProperties()
@@ -57,6 +68,9 @@ class Exporter
     return $this;
   }
 
+  /**
+   * The document's subject.
+   */
   public function setSubject(string $subject): static
   {
     $this->spreadsheet->getProperties()
@@ -65,6 +79,9 @@ class Exporter
     return $this;
   }
 
+  /**
+   * The document's description.
+   */
   public function setDescription(string $description): static
   {
     $this->spreadsheet->getProperties()
@@ -97,6 +114,9 @@ class Exporter
     return 'ods' === $this->writer ? $this->setWriter('xlsx') : $this;
   }
 
+  /**
+   * The output format: `csv`, `ods`, `pdf` (needs tecnickcom/tcpdf), anything else xlsx.
+   */
   public function setWriter(string $writer): static
   {
     $this->writer = $writer;
@@ -105,13 +125,22 @@ class Exporter
     return $this;
   }
 
+  /**
+   * The output format, as set.
+   */
   public function getWriter(): string
   {
     return $this->writer;
   }
 
   /**
-   * Fill a worksheet from associative rows — first row's keys become the header.
+   * Fills a worksheet from associative rows: the header holds every key of every row, in
+   * the order first met, and each value goes under its key (empty where a row lacks it).
+   * The rows may be keyed any way (a list or not).
+   *
+   * @param array<array<mixed>> $rows
+   * @param string $worksheet  Its name ('Sheet' when empty), made valid at render()
+   * @throws \Exception  when $rows is empty, unless $canBeEmpty
    */
   public function setRows(array $rows, string $worksheet = '', bool $canBeEmpty = false): static
   {
@@ -127,16 +156,31 @@ class Exporter
       $worksheet = 'Sheet';
     }
 
-    $fields = array_keys($rows[0]);
-    $this->addWorksheetRow((new Header())->setData($fields), $worksheet);
+    // every key of every row, first met first (they were the first row's keys only, and
+    // the other rows laid out by position)
+    $fields = [];
+    foreach ($rows as $row) {
+      foreach (array_keys($row) as $field) {
+        $fields[$field] = $field;
+      }
+    }
+    $this->addWorksheetRow((new Header())->setData(array_values($fields)), $worksheet);
 
     foreach ($rows as $row) {
-      $this->addWorksheetRow((new Line())->setData(array_values($row)), $worksheet);
+      $cells = [];
+      foreach ($fields as $field) {
+        $cells[] = $row[$field] ?? null;
+      }
+      $this->addWorksheetRow((new Line())->setData($cells), $worksheet);
     }
 
     return $this;
   }
 
+  /**
+   * Writes the worksheets to the spreadsheet, in the order they were filled; csv keeps
+   * the first one only. A name PhpSpreadsheet refuses is made valid (see sheetTitle()).
+   */
   public function render(): static
   {
     $sheetI = 0;
@@ -152,7 +196,7 @@ class Exporter
         $worksheet = $this->spreadsheet->createSheet($sheetI);
       }
 
-      $worksheet->setTitle($name);
+      $worksheet->setTitle($this->sheetTitle((string)$name));
 
       $rowI = 1;
       foreach ($rows as $row) {
@@ -167,6 +211,11 @@ class Exporter
     return $this;
   }
 
+  /**
+   * Writes the rendered spreadsheet to $path in the chosen format. CSV is `;`-separated,
+   * `"`-quoted, holds the first worksheet, and its text cells that would run as a formula
+   * start with an apostrophe.
+   */
   public function save(string $path): void
   {
     $this->spreadsheet->setActiveSheetIndex(0);
@@ -174,7 +223,7 @@ class Exporter
     if ('csv' === $this->writer) {
       $this->neutraliseCsvFormulas($this->spreadsheet->getSheet(0));
 
-      $writer = IOFactory::createWriter($this->spreadsheet, 'Csv')
+      $writer = (new Csv($this->spreadsheet))
         ->setDelimiter(';')
         ->setEnclosure('"')
         ->setSheetIndex(0);
@@ -189,10 +238,13 @@ class Exporter
     $writer->save($path);
   }
 
+  /**
+   * Sends the download headers, then the file, to the browser.
+   */
   public function output(string $filename = 'export.xlsx'): static
   {
     header('Content-Type: ' . $this->getContentType());
-    header('Content-Disposition: attachment;filename="' . $filename . '"');
+    header('Content-Disposition: ' . $this->contentDisposition($filename));
     header('Cache-Control: max-age=0, must-revalidate');
     header('Pragma: public');
 
@@ -201,6 +253,9 @@ class Exporter
     return $this;
   }
 
+  /**
+   * The MIME type of the chosen format.
+   */
   public function getContentType(): string
   {
     return match ($this->writer) {
@@ -211,6 +266,9 @@ class Exporter
     };
   }
 
+  /**
+   * The PhpSpreadsheet document, for anything this class does not cover.
+   */
   public function getSpreadsheet(): Spreadsheet
   {
     return $this->spreadsheet;
@@ -244,6 +302,32 @@ class Exporter
     }
   }
 
+  /**
+   * The Content-Disposition value for a download named $filename: an ASCII fallback
+   * (`"`, `\` and non-ASCII characters replaced by `_`; a quote broke the header) and
+   * the exact name, UTF-8 encoded, in `filename*` (RFC 6266).
+   */
+  protected function contentDisposition(string $filename): string
+  {
+    $ascii = (string)preg_replace('/[^\x20-\x7E]|["\\\\]/u', '_', $filename);
+
+    return 'attachment; filename="' . $ascii . '"; filename*=UTF-8\'\'' . rawurlencode($filename);
+  }
+
+  /**
+   * A worksheet name PhpSpreadsheet accepts: `* : / \ ? [ ]` replaced by `-`, cut to 31
+   * characters (it threw in the middle of render()).
+   */
+  protected function sheetTitle(string $name): string
+  {
+    $title = str_replace(['*', ':', '/', '\\', '?', '[', ']'], '-', $name);
+
+    return mb_substr($title, 0, Worksheet::SHEET_TITLE_MAXIMUM_LENGTH, 'UTF-8');
+  }
+
+  /**
+   * Appends a row to a worksheet ('Worksheet' when no name is given).
+   */
   protected function addWorksheetRow(Row $row, ?string $worksheet = null): static
   {
     if (!$worksheet) {

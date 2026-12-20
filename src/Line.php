@@ -22,6 +22,12 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  */
 class Line extends Row
 {
+  /**
+   * Writes each cell by its type: `string` as text (left); `bool` X for true, 1 or "1",
+   * else empty (centred); `formula`, `text`, `phone` as a `="…"` formula, which keeps
+   * leading zeros; `id` and `number` as numbers (right) and `euro` as whole euros —
+   * text when the value is not numeric; `date` as centred text.
+   */
   public function toSpreadsheet(Worksheet $worksheet): void
   {
     foreach ($this->cells as $column => $cell) {
@@ -34,7 +40,8 @@ class Line extends Row
       $text = $cell->value;
 
       if ('bool' === $cell->type) {
-        $text = true === $cell->value ? 'X' : '';
+        // a database flag (1 / "1") counts as true
+        $text = true === $cell->value || 1 === $cell->value || '1' === $cell->value ? 'X' : '';
       }
 
       if ('formula' === $cell->type || 'text' === $cell->type || 'phone' === $cell->type) {

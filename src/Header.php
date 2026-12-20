@@ -20,6 +20,9 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  */
 class Header extends Row
 {
+  /**
+   * Writes each cell as bold, centred text.
+   */
   public function toSpreadsheet(Worksheet $worksheet): void
   {
     foreach ($this->cells as $column => $cell) {

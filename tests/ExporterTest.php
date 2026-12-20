@@ -340,4 +340,155 @@ class ExporterTest extends TestCase
         $this->assertSame($dataType, $sheet->getCell('A1')->getDataType());
         $this->assertSame($format, $sheet->getStyle('A1')->getNumberFormat()->getFormatCode());
     }
+    /**
+     * One cell rendered on a fresh sheet, as A1.
+     */
+    private static function cell(mixed $cell): \PhpOffice\PhpSpreadsheet\Cell\Cell
+    {
+        $sheet = (new Exporter())->getSpreadsheet()->getSheet(0);
+
+        $line = (new Line())->setData([$cell]);
+        $line->setRowNumber(1);
+        $line->toSpreadsheet($sheet);
+
+        return $sheet->getCell('A1');
+    }
+
+    /**
+     * PHP 8.6's trim() strips a form feed, 8.2-8.5 did not: stripped on every version.
+     */
+    public function testAFormFeedAroundAStringCellIsTrimmed(): void
+    {
+        $this->assertSame('text', self::cell("\f text \f")->getValue());
+    }
+
+    /**
+     * An int or a float in a default (string) cell is written as its text.
+     */
+    public function testANumberInAStringCellIsWrittenAsText(): void
+    {
+        $cell = self::cell(42);
+
+        $this->assertSame('42', $cell->getValue());
+        $this->assertSame(DataType::TYPE_STRING, $cell->getDataType());
+    }
+
+    /**
+     * Rows keyed otherwise than 0, 1, 2… (an array_filter() result, rows keyed by id)
+     * are exported; they gave an "Undefined array key 0" warning, then a TypeError.
+     */
+    public function testRowsThatAreNotAListAreExported(): void
+    {
+        $rows = [5 => ['id' => 5, 'title' => 'Five'], 9 => ['id' => 9, 'title' => 'Nine']];
+
+        $sheet = (new Exporter())->setRows($rows, 'Items')->render()->getSpreadsheet()->getSheet(0);
+
+        $this->assertSame(
+            [['id', 'title'], ['5', 'Five'], ['9', 'Nine']],
+            $sheet->rangeToArray('A1:B3', null, false, false)
+        );
+    }
+
+    /**
+     * The header holds every key of every row, in the order first met, and each value
+     * goes under its key (rows with other keys, or the same keys in another order, were
+     * laid out by position under the first row's keys).
+     */
+    public function testRowsWithOtherKeysAreAlignedByKey(): void
+    {
+        $rows = [
+            ['title' => 'One', '2025' => 10],
+            ['2024' => 3, 'title' => 'Two', '2025' => 20],
+        ];
+
+        $sheet = (new Exporter())->setRows($rows, 'Items')->render()->getSpreadsheet()->getSheet(0);
+
+        $this->assertSame(
+            [['title', '2025', '2024'], ['One', '10', ''], ['Two', '20', '3']],
+            $sheet->rangeToArray('A1:C3', null, false, false)
+        );
+    }
+
+    public static function boolValues(): array
+    {
+        return [
+            'true' => [true, 'X'],
+            'the int 1' => [1, 'X'],
+            'the string "1"' => ['1', 'X'],
+            'false' => [false, ''],
+            'the int 0' => [0, ''],
+            'the string "0"' => ['0', ''],
+            'null' => [null, ''],
+            'another string' => ['yes', ''],
+        ];
+    }
+
+    /**
+     * A database flag (1 / "1") renders X like true; it rendered empty.
+     */
+    #[DataProvider('boolValues')]
+    public function testABoolCellRendersXForTrueAndOne(mixed $value, string $text): void
+    {
+        $this->assertSame($text, self::cell((object)['type' => 'bool', 'value' => $value])->getValue());
+    }
+
+    /**
+     * The caller's cell object is left as given (it gained a `type` and lost its spaces).
+     */
+    public function testTheCallerCellObjectIsNotChanged(): void
+    {
+        $cell = (object)['value' => '  padded  '];
+
+        (new Line())->setData([$cell]);
+
+        $this->assertEquals((object)['value' => '  padded  '], $cell);
+    }
+
+    public static function sheetNames(): array
+    {
+        return [
+            'invalid characters' => ['Offres / Inscriptions: [2026]?*\\', 'Offres - Inscriptions- -2026---'],
+            'longer than 31 characters' => ['Inscriptions des stagiaires en 2026', 'Inscriptions des stagiaires en '],
+            'accents count as one character' => ['Références éditées à la main ééé', 'Références éditées à la main éé'],
+            'a valid name' => ['Effectuées', 'Effectuées'],
+        ];
+    }
+
+    /**
+     * A worksheet name PhpSpreadsheet refuses (more than 31 characters, one of * : / \ ? [ ])
+     * is made valid instead of aborting render().
+     */
+    #[DataProvider('sheetNames')]
+    public function testWorksheetNamesAreMadeValid(string $name, string $title): void
+    {
+        $sheet = (new Exporter())->setRows($this->rows(), $name)->render()->getSpreadsheet()->getSheet(0);
+
+        $this->assertSame($title, $sheet->getTitle());
+    }
+
+    public static function filenames(): array
+    {
+        return [
+            'plain' => ['export.xlsx', 'attachment; filename="export.xlsx"; filename*=UTF-8\'\'export.xlsx'],
+            'a quote and a backslash' => ['a"b\\c.csv', 'attachment; filename="a_b_c.csv"; filename*=UTF-8\'\'a%22b%5Cc.csv'],
+            'accents' => ['résumé été.csv', 'attachment; filename="r_sum_ _t_.csv"; filename*=UTF-8\'\'r%C3%A9sum%C3%A9%20%C3%A9t%C3%A9.csv'],
+        ];
+    }
+
+    /**
+     * The download name: an ASCII fallback with `"` and `\` replaced (a quote broke the
+     * header), and the exact UTF-8 name in `filename*`.
+     */
+    #[DataProvider('filenames')]
+    public function testTheContentDispositionCarriesTheFilenameSafely(string $filename, string $header): void
+    {
+        $exporter = new class extends Exporter {
+            public function disposition(string $filename): string
+            {
+                return $this->contentDisposition($filename);
+            }
+        };
+
+        $this->assertSame($header, $exporter->disposition($filename));
+    }
 }
