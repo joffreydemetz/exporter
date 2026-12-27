@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * (c) Joffrey Demetz <joffrey.demetz@gmail.com>
  *
@@ -9,9 +11,12 @@
 
 namespace JDZ\Exporter\Tests;
 
+use JDZ\Exporter\Cell;
+use JDZ\Exporter\CellType;
 use JDZ\Exporter\Exporter;
 use JDZ\Exporter\Header;
 use JDZ\Exporter\Line;
+use JDZ\Exporter\Writer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -21,6 +26,9 @@ use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PHPUnit\Framework\TestCase;
 
+#[CoversClass(Cell::class)]
+#[CoversClass(CellType::class)]
+#[CoversClass(Writer::class)]
 #[CoversClass(Exporter::class)]
 #[CoversClass(\JDZ\Exporter\Row::class)]
 #[CoversClass(Header::class)]
@@ -85,21 +93,30 @@ class ExporterTest extends TestCase
     public static function writerToggles(): array
     {
         return [
-            'default' => [fn(Exporter $e) => $e, 'xlsx'],
-            'withCsv()' => [fn(Exporter $e) => $e->withCsv(), 'csv'],
-            'withOds()' => [fn(Exporter $e) => $e->withOds(), 'ods'],
-            'setWriter()' => [fn(Exporter $e) => $e->withCsv()->setWriter('xlsx'), 'xlsx'],
-            'withCsv(false) by default' => [fn(Exporter $e) => $e->withCsv(false), 'xlsx'],
-            'withCsv(false) after withCsv()' => [fn(Exporter $e) => $e->withCsv()->withCsv(false), 'xlsx'],
-            'withOds(false) keeps csv' => [fn(Exporter $e) => $e->withCsv()->withOds(false), 'csv'],
-            'withCsv(false) keeps ods' => [fn(Exporter $e) => $e->withOds()->withCsv(false), 'ods'],
+            'default' => [fn(Exporter $e) => $e, Writer::Xlsx],
+            'withCsv()' => [fn(Exporter $e) => $e->withCsv(), Writer::Csv],
+            'withOds()' => [fn(Exporter $e) => $e->withOds(), Writer::Ods],
+            'setWriter() with a name' => [fn(Exporter $e) => $e->withCsv()->setWriter('xlsx'), Writer::Xlsx],
+            'setWriter() with a Writer' => [fn(Exporter $e) => $e->setWriter(Writer::Pdf), Writer::Pdf],
+            'withCsv(false) by default' => [fn(Exporter $e) => $e->withCsv(false), Writer::Xlsx],
+            'withCsv(false) after withCsv()' => [fn(Exporter $e) => $e->withCsv()->withCsv(false), Writer::Xlsx],
+            'withOds(false) keeps csv' => [fn(Exporter $e) => $e->withCsv()->withOds(false), Writer::Csv],
+            'withCsv(false) keeps ods' => [fn(Exporter $e) => $e->withOds()->withCsv(false), Writer::Ods],
         ];
     }
 
     #[DataProvider('writerToggles')]
-    public function testWriterToggles(\Closure $toggle, string $writer): void
+    public function testWriterToggles(\Closure $toggle, Writer $writer): void
     {
         $this->assertSame($writer, $toggle(new Exporter())->getWriter());
+    }
+
+    /** 1.x wrote an xlsx for a name it did not know ('xls', 'CSV'). */
+    public function testAnUnknownWriterIsRefused(): void
+    {
+        $this->expectException(\ValueError::class);
+
+        (new Exporter())->setWriter('xls');
     }
 
     public function testSaveWritesFilePerWriter(): void
@@ -191,7 +208,6 @@ class ExporterTest extends TestCase
             (new Exporter())->getContentType(),
         );
     }
-
 
     public function testEverySheetIsRenderedInOrder(): void
     {
@@ -340,6 +356,7 @@ class ExporterTest extends TestCase
         $this->assertSame($dataType, $sheet->getCell('A1')->getDataType());
         $this->assertSame($format, $sheet->getStyle('A1')->getNumberFormat()->getFormatCode());
     }
+
     /**
      * One cell rendered on a fresh sheet, as A1.
      */
@@ -421,6 +438,58 @@ class ExporterTest extends TestCase
             'null' => [null, ''],
             'another string' => ['yes', ''],
         ];
+    }
+
+    /**
+     * A cell may be a Cell, or an object `{value, type}` whose type is a name or a CellType:
+     * the same result.
+     */
+    #[DataProvider('cellForms')]
+    public function testEveryFormOfACellGivesTheSame(mixed $form): void
+    {
+        $cell = self::cell($form);
+
+        $this->assertSame(['="0660"', DataType::TYPE_FORMULA], [$cell->getValue(), $cell->getDataType()]);
+    }
+
+    public static function cellForms(): array
+    {
+        return [
+            'a Cell' => [new Cell('0660', CellType::Phone)],
+            'an object, the type by name' => [(object) ['type' => 'phone', 'value' => '0660']],
+            'an object, the type as a CellType' => [(object) ['type' => CellType::Phone, 'value' => '0660']],
+        ];
+    }
+
+    /** 1.x wrote it as text, unnoticed. */
+    public function testAnUnknownCellTypeIsRefused(): void
+    {
+        $this->expectException(\ValueError::class);
+        $this->expectExceptionMessage('Unknown cell type "nombre", expected one of string, email, date');
+
+        (new Line())->addCell((object) ['type' => 'nombre', 'value' => 1]);
+    }
+
+    public function testAnEmailIsTrimmedText(): void
+    {
+        $cell = self::cell(new Cell(' jane@example.com ', CellType::Email));
+
+        $this->assertSame(['jane@example.com', DataType::TYPE_STRING], [$cell->getValue(), $cell->getDataType()]);
+    }
+
+    /** An object that has a text (a Carbon date) is written as that text. */
+    public function testAStringableValueInATextCell(): void
+    {
+        $value = new class implements \Stringable {
+            public function __toString(): string
+            {
+                return '2026-12-27';
+            }
+        };
+
+        $this->assertSame('="2026-12-27"', self::cell(new Cell($value, CellType::Text))->getValue());
+        $this->assertSame('2026-12-27', self::cell(new Cell($value, CellType::Date))->getValue());
+        $this->assertSame('2026-12-27', self::cell($value)->getValue());
     }
 
     /**

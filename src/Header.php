@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * (c) Joffrey Demetz <joffrey.demetz@gmail.com>
  *

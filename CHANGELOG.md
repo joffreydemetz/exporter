@@ -2,6 +2,33 @@
 
 All notable changes to `jdz/exporter`. Versions follow [semantic versioning](https://semver.org/).
 
+## 2.0.0 — 2026-12-27
+
+PHP >= 8.5, tested on 8.5 and 8.6. The files are the same as with 1.3. The 1.3 line stays open for fixes on
+PHP 8.2 to 8.4. How to move: [UPGRADE.md](UPGRADE.md).
+
+### Added
+
+- `Cell` and the `CellType` enum. An object `{value, type}` and a plain value still work.
+- The `email` type: text, trimmed.
+- The `Writer` enum; `setWriter()` takes one or its name.
+
+### Changed
+
+- An unknown cell type or writer name is refused with a `\ValueError`. 1.x wrote the cell as text, and an
+  xlsx for a writer such as `xls` or `CSV`.
+- `getWriter()` returns a `Writer`.
+- For subclasses: a row's `$cells` hold `Cell` objects; `Exporter::$writer` is a `Writer`.
+- `declare(strict_types=1)` in every file.
+
+### Removed
+
+- For subclasses: `Row::checkCellValue()` (see `Cell::from()`), `Exporter::$csv` and `Exporter::$ods`.
+
+### Tests
+
+- PHPUnit 13.
+
 ## 1.3.0 — 2026-12-20
 
 PHP 8.2 to 8.6 compatibility; still `php >=8.2`. Read [UPGRADE.md](UPGRADE.md) for what 2.0.0 changes.

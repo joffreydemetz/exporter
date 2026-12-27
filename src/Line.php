@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * (c) Joffrey Demetz <joffrey.demetz@gmail.com>
  *
@@ -15,66 +17,59 @@ use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
- * Spreadsheet data row — cell rendering driven by the cell `type`
- * (string / bool / formula / text / phone / id / number / euro / date).
+ * Spreadsheet data row — each cell written as its CellType says.
  *
  * @author Joffrey Demetz <joffrey.demetz@gmail.com>
  */
 class Line extends Row
 {
     /**
-     * Writes each cell by its type: `string` as text (left); `bool` X for true, 1 or "1",
-     * else empty (centred); `formula`, `text`, `phone` as a `="…"` formula, which keeps
-     * leading zeros; `id` and `number` as numbers (right) and `euro` as whole euros —
-     * text when the value is not numeric; `date` as centred text.
+     * Writes each cell by its type (see CellType).
      */
     public function toSpreadsheet(Worksheet $worksheet): void
     {
         foreach ($this->cells as $column => $cell) {
-            $style = [];
-            $style['horizontal'] = Alignment::HORIZONTAL_LEFT;
-            $style['vertical'] = Alignment::VERTICAL_TOP;
-            $style['wrapText'] = false;
+            $value = $cell->value;
 
-            $dataType = DataType::TYPE_STRING;
-            $text = $cell->value;
-
-            if ('bool' === $cell->type) {
+            [$value, $dataType, $horizontal] = match ($cell->type) {
+                CellType::String, CellType::Email => [$value, DataType::TYPE_STRING, Alignment::HORIZONTAL_LEFT],
+                CellType::Date => [$value, DataType::TYPE_STRING, Alignment::HORIZONTAL_CENTER],
                 // a database flag (1 / "1") counts as true
-                $text = true === $cell->value || 1 === $cell->value || '1' === $cell->value ? 'X' : '';
-            }
+                CellType::Bool => [in_array($value, [true, 1, '1'], true) ? 'X' : '', DataType::TYPE_STRING, Alignment::HORIZONTAL_CENTER],
+                CellType::Text, CellType::Phone, CellType::Formula => [
+                    '="' . str_replace('"', '""', is_scalar($value) || $value instanceof \Stringable ? (string) $value : '') . '"',
+                    DataType::TYPE_FORMULA,
+                    Alignment::HORIZONTAL_LEFT,
+                ],
+                CellType::Number, CellType::Id => [$value, self::numericType($value), Alignment::HORIZONTAL_RIGHT],
+                CellType::Euro => [$value, self::numericType($value), Alignment::HORIZONTAL_LEFT],
+            };
 
-            if ('formula' === $cell->type || 'text' === $cell->type || 'phone' === $cell->type) {
-                $text = '="' . str_replace('"', '""', (string) $cell->value) . '"';
-                $dataType = DataType::TYPE_FORMULA;
-            }
+            $coordinate = $column . $this->rowNumber;
 
-            // a value PhpSpreadsheet refuses as a number ('' from an empty column,
-            // a French 12,50) is written as text instead of aborting the export
-            $numeric = null === $cell->value || \is_bool($cell->value) || \is_numeric($cell->value);
+            $worksheet->setCellValueExplicit($coordinate, $value, $dataType);
 
-            if ('id' === $cell->type || 'number' === $cell->type) {
-                $style['horizontal'] = Alignment::HORIZONTAL_RIGHT;
-                $dataType = $numeric ? DataType::TYPE_NUMERIC : DataType::TYPE_STRING;
-            }
+            $style = $worksheet->getStyle($coordinate);
+            $style->getAlignment()->applyFromArray([
+                'horizontal' => $horizontal,
+                'vertical' => Alignment::VERTICAL_TOP,
+                'wrapText' => false,
+            ]);
 
-            if ('euro' === $cell->type) {
-                $dataType = $numeric ? DataType::TYPE_NUMERIC : DataType::TYPE_STRING;
-            }
-
-            if ('date' === $cell->type || 'bool' === $cell->type) {
-                $style['horizontal'] = Alignment::HORIZONTAL_CENTER;
-            }
-
-            $worksheet->setCellValueExplicit($column . $this->rowNumber, $text, $dataType);
-
-            $worksheet->getStyle($column . $this->rowNumber)->getAlignment()
-              ->applyFromArray($style);
-
-            if ('euro' === $cell->type) {
-                $worksheet->getStyle($column . $this->rowNumber)->getNumberFormat()
-                  ->setFormatCode(NumberFormat::FORMAT_CURRENCY_EUR_INTEGER);
+            if (CellType::Euro === $cell->type) {
+                $style->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_CURRENCY_EUR_INTEGER);
             }
         }
+    }
+
+    /**
+     * A value PhpSpreadsheet refuses as a number ('' from an empty column, a French 12,50)
+     * is written as text instead of aborting the export.
+     */
+    private static function numericType(mixed $value): string
+    {
+        return null === $value || is_bool($value) || is_numeric($value)
+            ? DataType::TYPE_NUMERIC
+            : DataType::TYPE_STRING;
     }
 }

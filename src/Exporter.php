@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * (c) Joffrey Demetz <joffrey.demetz@gmail.com>
  *
@@ -24,12 +26,10 @@ class Exporter
 {
     protected Spreadsheet $spreadsheet;
 
-    /** @var array<string, Row[]> worksheet name => its rows, in order */
+    /** @var array<Row[]> worksheet name => its rows, in order */
     protected array $worksheets = [];
 
-    protected string $writer = 'xlsx';
-    protected bool $csv = false;
-    protected bool $ods = false;
+    protected Writer $writer = Writer::Xlsx;
 
     /**
      * @param string $creator  The document's creator and last editor
@@ -95,11 +95,7 @@ class Exporter
      */
     public function withCsv(bool $csv = true): static
     {
-        if (true === $csv) {
-            return $this->setWriter('csv');
-        }
-
-        return 'csv' === $this->writer ? $this->setWriter('xlsx') : $this;
+        return $this->toggle(Writer::Csv, $csv);
     }
 
     /**
@@ -107,28 +103,24 @@ class Exporter
      */
     public function withOds(bool $ods = true): static
     {
-        if (true === $ods) {
-            return $this->setWriter('ods');
-        }
-
-        return 'ods' === $this->writer ? $this->setWriter('xlsx') : $this;
+        return $this->toggle(Writer::Ods, $ods);
     }
 
     /**
-     * The output format: `csv`, `ods`, `pdf` (needs tecnickcom/tcpdf), anything else xlsx.
+     * The output format, or its name: `xlsx`, `csv`, `ods`, `pdf` (needs tecnickcom/tcpdf).
+     *
+     * @throws \ValueError on any other name
      */
-    public function setWriter(string $writer): static
+    public function setWriter(Writer|string $writer): static
     {
-        $this->writer = $writer;
-        $this->ods = 'ods' === $writer;
-        $this->csv = 'csv' === $writer;
+        $this->writer = is_string($writer) ? Writer::from($writer) : $writer;
         return $this;
     }
 
     /**
-     * The output format, as set.
+     * The output format.
      */
-    public function getWriter(): string
+    public function getWriter(): Writer
     {
         return $this->writer;
     }
@@ -156,8 +148,7 @@ class Exporter
             $worksheet = 'Sheet';
         }
 
-        // every key of every row, first met first (they were the first row's keys only, and
-        // the other rows laid out by position)
+        // every key of every row, first met first
         $fields = [];
         foreach ($rows as $row) {
             foreach (array_keys($row) as $field) {
@@ -189,7 +180,7 @@ class Exporter
             if (0 === $sheetI) {
                 $worksheet = $this->spreadsheet->getSheet(0);
             } else {
-                if (true === $this->csv) {
+                if (Writer::Csv === $this->writer) {
                     // csv holds a single sheet — ignore the others
                     break;
                 }
@@ -220,19 +211,19 @@ class Exporter
     {
         $this->spreadsheet->setActiveSheetIndex(0);
 
-        if ('csv' === $this->writer) {
+        if (Writer::Csv === $this->writer) {
             $this->neutraliseCsvFormulas($this->spreadsheet->getSheet(0));
 
             $writer = (new Csv($this->spreadsheet))
               ->setDelimiter(';')
               ->setEnclosure('"')
               ->setSheetIndex(0);
-        } elseif ('ods' === $this->writer) {
-            $writer = IOFactory::createWriter($this->spreadsheet, 'Ods');
-        } elseif ('pdf' === $this->writer) {
-            $writer = IOFactory::createWriter($this->spreadsheet, 'Tcpdf');
         } else {
-            $writer = IOFactory::createWriter($this->spreadsheet, 'Xlsx');
+            $writer = IOFactory::createWriter($this->spreadsheet, match ($this->writer) {
+                Writer::Xlsx => 'Xlsx',
+                Writer::Ods => 'Ods',
+                Writer::Pdf => 'Tcpdf',
+            });
         }
 
         $writer->save($path);
@@ -258,12 +249,7 @@ class Exporter
      */
     public function getContentType(): string
     {
-        return match ($this->writer) {
-            'csv' => 'text/csv',
-            'ods' => 'application/vnd.oasis.opendocument.spreadsheet',
-            'pdf' => 'application/pdf',
-            default => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        };
+        return $this->writer->contentType();
     }
 
     /**
@@ -272,6 +258,16 @@ class Exporter
     public function getSpreadsheet(): Spreadsheet
     {
         return $this->spreadsheet;
+    }
+
+    /** $writer when $on; when not, xlsx in its place, any other writer staying. */
+    private function toggle(Writer $writer, bool $on): static
+    {
+        if ($on) {
+            return $this->setWriter($writer);
+        }
+
+        return $writer === $this->writer ? $this->setWriter(Writer::Xlsx) : $this;
     }
 
     /**
@@ -304,7 +300,7 @@ class Exporter
 
     /**
      * The Content-Disposition value for a download named $filename: an ASCII fallback
-     * (`"`, `\` and non-ASCII characters replaced by `_`; a quote broke the header) and
+     * (`"`, `\` and non-ASCII characters replaced by `_`: a quote breaks the header) and
      * the exact name, UTF-8 encoded, in `filename*` (RFC 6266).
      */
     protected function contentDisposition(string $filename): string
@@ -316,7 +312,7 @@ class Exporter
 
     /**
      * A worksheet name PhpSpreadsheet accepts: `* : / \ ? [ ]` replaced by `-`, cut to 31
-     * characters (it threw in the middle of render()).
+     * characters.
      */
     protected function sheetTitle(string $name): string
     {
@@ -330,12 +326,8 @@ class Exporter
      */
     protected function addWorksheetRow(Row $row, ?string $worksheet = null): static
     {
-        if (!$worksheet) {
+        if (null === $worksheet || '' === $worksheet) {
             $worksheet = 'Worksheet';
-        }
-
-        if (!isset($this->worksheets[$worksheet])) {
-            $this->worksheets[$worksheet] = [];
         }
 
         $this->worksheets[$worksheet][] = $row;

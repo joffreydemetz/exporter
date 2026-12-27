@@ -2,24 +2,37 @@
 
 ## From 1.x to 2.0.0
 
-2.0.0 requires **PHP 8.5**. Until you move, stay on `^1.3`: 1.3.0 runs on PHP 8.2 to 8.6 without a
-deprecation and keeps receiving fixes on the `1.3` branch.
+2.0.0 requires **PHP 8.5** and runs on 8.6. The files it writes are the same as with 1.3. On PHP 8.2 to 8.4,
+stay on the 1.3 line (`^1.3`): it still gets fixes.
 
-### Requirements
+Rows of plain values and of `{value, type}` objects, `withCsv()`, `withOds()` and `setWriter('csv')` work as
+before.
 
-- `"php": ">=8.5"`; the test suite moves to PHPUnit 13.
+### Unknown names are refused
 
-### Strict types
+- **Cell types.** `string`, `email`, `date`, `bool`, `text`, `phone`, `formula`, `number`, `id` and `euro`
+  exist; anything else is a `\ValueError` when the rows are set. 1.x wrote it as text. Check the types you
+  pass: `email` was not one in 1.x, it is now (as `string`, so its spaces are trimmed).
+- **Writers.** `xlsx`, `csv`, `ods` and `pdf` exist; `setWriter('xls')` or `setWriter('CSV')` is a
+  `\ValueError`. 1.x gave an xlsx.
 
-Every file declares `strict_types=1`. Your own calls are not affected (strict mode follows the file
-that makes the call), and an int or a float in a string cell keeps being written as its text.
+### Changed
 
-### Planned, settled with the release
+- `getWriter()` returns a `Writer`: compare with `Writer::Csv`, or read `->value` for the name.
 
-- **Cells**: a `Cell` value object and a cell-type enum instead of `stdClass` `{value, type}` and
-  type strings (plain values keep working). `Row`, `Line` and `Header` subclasses that read
-  `$cells` change with it.
-- **Writer**: an enum instead of the `$writer` string and the `$csv` / `$ods` flags; an unknown
-  writer (`'xls'`) is refused instead of silently giving xlsx.
-- **Constructor**: the `$creator` argument may move to `setCreator()` only (subclasses already
-  override the constructor without it).
+### If you extend the classes
+
+| 1.x | 2.0.0 |
+|---|---|
+| `Row::$cells`: `stdClass` objects, their `type` a string | `Cell` objects, read only, their `type` a `CellType` |
+| `Row::checkCellValue()` | gone: `Cell::from()` reads a value |
+| `Exporter::$writer`: a string | a `Writer` |
+| `Exporter::$csv`, `Exporter::$ods` | gone: compare `$this->writer` |
+
+`new Exporter($creator)` did not change.
+
+### Also in 2.0.0
+
+- `declare(strict_types=1)` in every file. It applies to the package's own code: how your code calls it
+  does not change.
+- PHPUnit 13 for the package's own tests.
