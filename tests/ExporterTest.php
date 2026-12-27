@@ -134,9 +134,9 @@ class ExporterTest extends TestCase
         $sheet = $exporter->getSpreadsheet()->getSheet(0);
 
         $line = (new Line())->setData([
-            (object)['type' => 'id', 'value' => 12],
-            (object)['type' => 'bool', 'value' => true],
-            (object)['type' => 'phone', 'value' => '0660000000'],
+            (object) ['type' => 'id', 'value' => 12],
+            (object) ['type' => 'bool', 'value' => true],
+            (object) ['type' => 'phone', 'value' => '0660000000'],
             'plain string ',
         ]);
         $line->setRowNumber(1);
@@ -156,7 +156,7 @@ class ExporterTest extends TestCase
         $sheet = $exporter->getSpreadsheet()->getSheet(0);
 
         $line = (new Line())->setData([
-            (object)['type' => 'text', 'value' => 'Ecole dite "Nationale"'],
+            (object) ['type' => 'text', 'value' => 'Ecole dite "Nationale"'],
         ]);
         $line->setRowNumber(1);
         $line->toSpreadsheet($sheet);
@@ -171,7 +171,7 @@ class ExporterTest extends TestCase
 
         $header = (new Header())->setData(array_map(
             static fn(int $i): string => 'col' . $i,
-            range(1, 30)
+            range(1, 30),
         ));
         $header->setRowNumber(1);
         $header->toSpreadsheet($sheet);
@@ -188,7 +188,7 @@ class ExporterTest extends TestCase
         $this->assertEquals('application/pdf', (new Exporter())->setWriter('pdf')->getContentType());
         $this->assertEquals(
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            (new Exporter())->getContentType()
+            (new Exporter())->getContentType(),
         );
     }
 
@@ -219,7 +219,7 @@ class ExporterTest extends TestCase
 
         $this->assertSame(
             implode(PHP_EOL, ['"id";"title"', '"1";"One ""quoted"""', '"2";"Two;semi"']) . PHP_EOL,
-            file_get_contents($path)
+            file_get_contents($path),
         );
     }
 
@@ -238,8 +238,8 @@ class ExporterTest extends TestCase
                 ['v' => '+33 1 23 45 67 89'],
                 ['v' => '-2+3'],
                 ['v' => '@SUM(A1)'],
-                ['v' => (object)['type' => 'text', 'value' => '=cmd|calc']],
-                ['v' => (object)['type' => 'number', 'value' => -5]],
+                ['v' => (object) ['type' => 'text', 'value' => '=cmd|calc']],
+                ['v' => (object) ['type' => 'number', 'value' => -5]],
                 ['v' => 'sans risque'],
                 ['v' => '-12.5'],
             ], 'Items')
@@ -259,7 +259,7 @@ class ExporterTest extends TestCase
                 '"sans risque"',
                 '"-12.5"',
             ]) . PHP_EOL,
-            file_get_contents($path)
+            file_get_contents($path),
         );
     }
 
@@ -296,7 +296,7 @@ class ExporterTest extends TestCase
     {
         $sheet = (new Exporter())->getSpreadsheet()->getSheet(0);
 
-        $line = (new Line())->setData([(object)['type' => $type, 'value' => $value]]);
+        $line = (new Line())->setData([(object) ['type' => $type, 'value' => $value]]);
         $line->setRowNumber(1);
         $line->toSpreadsheet($sheet);
 
@@ -308,7 +308,7 @@ class ExporterTest extends TestCase
     {
         $sheet = (new Exporter())->getSpreadsheet()->getSheet(0);
 
-        $line = (new Line())->setData([(object)['type' => 'number', 'value' => '12.5']]);
+        $line = (new Line())->setData([(object) ['type' => 'number', 'value' => '12.5']]);
         $line->setRowNumber(1);
         $line->toSpreadsheet($sheet);
 
@@ -332,7 +332,7 @@ class ExporterTest extends TestCase
     {
         $sheet = (new Exporter())->getSpreadsheet()->getSheet(0);
 
-        $line = (new Line())->setData([(object)['type' => $type, 'value' => $value]]);
+        $line = (new Line())->setData([(object) ['type' => $type, 'value' => $value]]);
         $line->setRowNumber(1);
         $line->toSpreadsheet($sheet);
 
@@ -385,7 +385,7 @@ class ExporterTest extends TestCase
 
         $this->assertSame(
             [['id', 'title'], ['5', 'Five'], ['9', 'Nine']],
-            $sheet->rangeToArray('A1:B3', null, false, false)
+            $sheet->rangeToArray('A1:B3', null, false, false),
         );
     }
 
@@ -405,7 +405,7 @@ class ExporterTest extends TestCase
 
         $this->assertSame(
             [['title', '2025', '2024'], ['One', '10', ''], ['Two', '20', '3']],
-            $sheet->rangeToArray('A1:C3', null, false, false)
+            $sheet->rangeToArray('A1:C3', null, false, false),
         );
     }
 
@@ -429,7 +429,7 @@ class ExporterTest extends TestCase
     #[DataProvider('boolValues')]
     public function testABoolCellRendersXForTrueAndOne(mixed $value, string $text): void
     {
-        $this->assertSame($text, self::cell((object)['type' => 'bool', 'value' => $value])->getValue());
+        $this->assertSame($text, self::cell((object) ['type' => 'bool', 'value' => $value])->getValue());
     }
 
     /**
@@ -437,11 +437,11 @@ class ExporterTest extends TestCase
      */
     public function testTheCallerCellObjectIsNotChanged(): void
     {
-        $cell = (object)['value' => '  padded  '];
+        $cell = (object) ['value' => '  padded  '];
 
         (new Line())->setData([$cell]);
 
-        $this->assertEquals((object)['value' => '  padded  '], $cell);
+        $this->assertEquals((object) ['value' => '  padded  '], $cell);
     }
 
     public static function sheetNames(): array

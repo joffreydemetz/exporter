@@ -20,21 +20,21 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  */
 class Header extends Row
 {
-  /**
-   * Writes each cell as bold, centred text.
-   */
-  public function toSpreadsheet(Worksheet $worksheet): void
-  {
-    foreach ($this->cells as $column => $cell) {
-      $worksheet->setCellValueExplicit($column . $this->rowNumber, $cell->value, DataType::TYPE_STRING);
+    /**
+     * Writes each cell as bold, centred text.
+     */
+    public function toSpreadsheet(Worksheet $worksheet): void
+    {
+        foreach ($this->cells as $column => $cell) {
+            $worksheet->setCellValueExplicit($column . $this->rowNumber, $cell->value, DataType::TYPE_STRING);
 
-      $worksheet->getStyle($column . $this->rowNumber)->getAlignment()
-        ->applyFromArray([
-          'horizontal' => Alignment::HORIZONTAL_CENTER,
-          'vertical' => Alignment::VERTICAL_TOP,
-        ]);
+            $worksheet->getStyle($column . $this->rowNumber)->getAlignment()
+              ->applyFromArray([
+                  'horizontal' => Alignment::HORIZONTAL_CENTER,
+                  'vertical' => Alignment::VERTICAL_TOP,
+              ]);
 
-      $worksheet->getStyle($column . $this->rowNumber)->getFont()->setBold(true);
+            $worksheet->getStyle($column . $this->rowNumber)->getFont()->setBold(true);
+        }
     }
-  }
 }
